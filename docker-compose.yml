@@ -1,0 +1,60 @@
+# Phase 1: PostgreSQL (with pgvector) + Spring Boot backend + React frontend. No GPU, no cloud.
+#   docker compose up --build        -> http://localhost:3000
+# Phase 2 preview: also start the embedding service (downloads ~0.5 GB model on first use)
+#   docker compose --profile paraphrase up --build
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-plagiarism}
+      POSTGRES_USER: ${POSTGRES_USER:-plagiarism}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-plagiarism}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-plagiarism} -d ${POSTGRES_DB:-plagiarism}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-plagiarism}
+      DB_USERNAME: ${POSTGRES_USER:-plagiarism}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-plagiarism}
+      APP_WORKER_THREADS: ${APP_WORKER_THREADS:-2}
+      APP_PARAPHRASE_ENABLED: ${APP_PARAPHRASE_ENABLED:-false}
+      EMBEDDING_SERVICE_URL: http://embedding-service:8000
+      APP_WEB_SEARCH_PROVIDER: ${APP_WEB_SEARCH_PROVIDER:-none}
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+
+  embedding-service:
+    profiles: ["paraphrase"]
+    build: ./embedding-service
+    environment:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-base-en-v1.5}
+    volumes:
+      - models:/models
+    ports:
+      - "${EMBEDDING_PORT:-8000}:8000"
+
+volumes:
+  pgdata:
+  uploads:
+  models:
