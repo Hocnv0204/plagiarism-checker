@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getReport } from '../api.js';
+import { getReport, reportPdfUrl } from '../api.js';
 import { sourceColor } from '../colors.js';
 
 const TYPE_LABEL = { VERBATIM: 'Verbatim', MINOR_EDIT: 'Lightly edited', PARAPHRASE: 'Paraphrased' };
+const SOURCE_KIND = { WEB: 'Web page', WIKIPEDIA: 'Wikipedia', SUBMISSION: 'Submitted document' };
+
+// Verbatim: solid tint. Lightly edited: lighter tint with a dashed underline. Paraphrase: no fill, dotted underline.
+function markStyle(type, color, dimmed) {
+  if (dimmed) return { background: 'transparent', borderBottom: `2px solid ${color.solid}` };
+  if (type === 'PARAPHRASE') return { background: 'transparent', borderBottom: `2px dotted ${color.solid}`, fontStyle: 'italic' };
+  if (type === 'MINOR_EDIT') return { background: `${color.tint}99`, borderBottom: `2px dashed ${color.solid}` };
+  return { background: color.tint, borderBottom: `2px solid ${color.solid}` };
+}
 
 function HighlightedText({ text, highlights, activeRank }) {
   const segments = useMemo(() => {
@@ -26,10 +35,7 @@ function HighlightedText({ text, highlights, activeRank }) {
         return (
           <mark
             key={s.key}
-            style={{
-              background: dimmed ? 'transparent' : color.tint,
-              borderBottom: `2px solid ${color.solid}`,
-            }}
+            style={markStyle(s.highlight.type, color, dimmed)}
             title={`Source ${s.highlight.sourceRank} · ${TYPE_LABEL[s.highlight.type]}`}
           >
             <sup style={{ background: color.solid }}>{s.highlight.sourceRank}</sup>
@@ -42,7 +48,9 @@ function HighlightedText({ text, highlights, activeRank }) {
 }
 
 export default function ReportView({ documentId, status, onBack }) {
-  const [filters, setFilters] = useState({ excludeQuotes: false, excludeReferences: false, minWords: 12 });
+  const [filters, setFilters] = useState({
+    excludeQuotes: false, excludeReferences: false, excludePrompt: true, minWords: 12,
+  });
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [activeRank, setActiveRank] = useState(null);
@@ -74,12 +82,16 @@ export default function ReportView({ documentId, status, onBack }) {
             <span>similarity</span>
           </div>
           <div className="score">
-            <strong>{report.copyPercent.toFixed(0)}%</strong>
-            <span>copied (verbatim or lightly edited)</span>
+            <strong>{report.verbatimPercent.toFixed(0)}%</strong>
+            <span><span className="key verbatim" /> verbatim</span>
+          </div>
+          <div className="score">
+            <strong>{report.minorEditPercent.toFixed(0)}%</strong>
+            <span><span className="key minor" /> lightly edited</span>
           </div>
           <div className="score">
             <strong>{report.paraphrasePercent.toFixed(0)}%</strong>
-            <span>paraphrased</span>
+            <span><span className="key paraphrase" /> paraphrased</span>
           </div>
           <div className="score">
             <strong>{report.countedWords}</strong>
@@ -97,6 +109,13 @@ export default function ReportView({ documentId, status, onBack }) {
               onChange={(e) => setFilters({ ...filters, excludeReferences: e.target.checked })} />
             Exclude reference list
           </label>
+          {report.hasPrompt && (
+            <label className="check">
+              <input type="checkbox" checked={filters.excludePrompt}
+                onChange={(e) => setFilters({ ...filters, excludePrompt: e.target.checked })} />
+              Exclude words from the assignment prompt
+            </label>
+          )}
           <label className="check">
             Ignore matches shorter than
             <input type="number" min={0} max={200} value={filters.minWords}
@@ -104,6 +123,8 @@ export default function ReportView({ documentId, status, onBack }) {
             words
           </label>
         </div>
+        <a className="button" href={reportPdfUrl(documentId, filters)}>Download PDF</a>
+        {report.notes && <p className="note">{report.notes}</p>}
         <p className="disclaimer">
           The percentage is an indicator for the teacher to review, not proof of plagiarism.
         </p>
@@ -124,7 +145,19 @@ export default function ReportView({ documentId, status, onBack }) {
                 <li key={s.rank} className={active ? 'active' : ''}
                   onClick={() => setActiveRank(active ? null : s.rank)}>
                   <span className="swatch" style={{ background: color.solid }}>{s.rank}</span>
-                  <span className="source-title">{s.title}</span>
+                  <span className="source-title">
+                    {s.title}
+                    <small className="source-kind">
+                      {SOURCE_KIND[s.sourceType] || 'Source'}
+                      {s.url && (
+                        <>
+                          {' · '}
+                          <a href={s.url} target="_blank" rel="noreferrer noopener"
+                            onClick={(e) => e.stopPropagation()}>{new URL(s.url).hostname}</a>
+                        </>
+                      )}
+                    </small>
+                  </span>
                   <span className="source-pct" style={{ color: color.solid }}>{s.percent.toFixed(0)}%</span>
                 </li>
               );
@@ -136,7 +169,9 @@ export default function ReportView({ documentId, status, onBack }) {
               {activePassages.map((p, i) => (
                 <div className="pair" key={i}>
                   <div className="pair-meta">
-                    {TYPE_LABEL[p.type]} · {p.words} words · {(p.matchRatio * 100).toFixed(0)}% identical
+                    {TYPE_LABEL[p.type]} · {p.words} words · {p.type === 'PARAPHRASE'
+                      ? `${(p.matchRatio * 100).toFixed(0)}% meaning similarity`
+                      : `${(p.matchRatio * 100).toFixed(0)}% identical`}
                   </div>
                   <div className="pair-cols">
                     <blockquote>

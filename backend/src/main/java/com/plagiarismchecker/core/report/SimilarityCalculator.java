@@ -15,22 +15,35 @@ import java.util.Map;
  *       matches several sources.</li>
  *   <li>Each covered word is credited to the source whose containing passage is longest, so the
  *       per-source percentages add up exactly to the overall one.</li>
- *   <li>Copy (verbatim and minor edits) and paraphrase are reported separately.</li>
+ *   <li>Verbatim, minor-edit and paraphrase words are also counted separately; the three add up to
+ *       the overall percentage.</li>
  * </ul>
  */
 public final class SimilarityCalculator {
 
     /** Coverage of the checked document. {@code owner[i]} is the source id credited with word i, or -1. */
-    public record Coverage(int totalWords, int countedWords, int coveredWords, int copyWords,
-                           int paraphraseWords, Map<Long, Integer> wordsBySource, long[] owner,
+    public record Coverage(int totalWords, int countedWords, int coveredWords, int verbatimWords,
+                           int minorEditWords, int paraphraseWords, Map<Long, Integer> wordsBySource, long[] owner,
                            MatchType[] ownerType) {
+
+        public int copyWords() {
+            return verbatimWords + minorEditWords;
+        }
+
+        public double verbatimPercent() {
+            return percent(verbatimWords);
+        }
+
+        public double minorEditPercent() {
+            return percent(minorEditWords);
+        }
 
         public double similarityPercent() {
             return percent(coveredWords);
         }
 
         public double copyPercent() {
-            return percent(copyWords);
+            return percent(copyWords());
         }
 
         public double paraphrasePercent() {
@@ -80,7 +93,8 @@ public final class SimilarityCalculator {
         }
         int counted = 0;
         int covered = 0;
-        int copy = 0;
+        int verbatim = 0;
+        int minorEdit = 0;
         int paraphrase = 0;
         Map<Long, Integer> bySource = new LinkedHashMap<>();
         for (int i = 0; i < totalWords; i++) {
@@ -91,13 +105,13 @@ public final class SimilarityCalculator {
             if (owner[i] != -1) {
                 covered++;
                 bySource.merge(owner[i], 1, Integer::sum);
-                if (ownerType[i] == MatchType.PARAPHRASE) {
-                    paraphrase++;
-                } else {
-                    copy++;
+                switch (ownerType[i]) {
+                    case VERBATIM -> verbatim++;
+                    case MINOR_EDIT -> minorEdit++;
+                    case PARAPHRASE -> paraphrase++;
                 }
             }
         }
-        return new Coverage(totalWords, counted, covered, copy, paraphrase, bySource, owner, ownerType);
+        return new Coverage(totalWords, counted, covered, verbatim, minorEdit, paraphrase, bySource, owner, ownerType);
     }
 }

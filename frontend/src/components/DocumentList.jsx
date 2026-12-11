@@ -42,6 +42,8 @@ export default function DocumentList({ documents, onOpen, onChanged }) {
                   ) : (
                     doc.title
                   )}
+                  {doc.webSearch && <span className="tag" title="Checked against web pages too">web</span>}
+                  {doc.hasPrompt && <span className="tag" title="Assignment prompt given">prompt</span>}
                 </td>
                 <td>{doc.wordCount || '–'}</td>
                 <td>{doc.inCorpus ? 'Yes' : 'No'}</td>

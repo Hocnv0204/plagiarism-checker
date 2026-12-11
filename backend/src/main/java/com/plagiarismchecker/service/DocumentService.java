@@ -1,5 +1,12 @@
 package com.plagiarismchecker.service;
 
+import com.plagiarismchecker.core.text.Tokenizer;
+import com.plagiarismchecker.domain.SourceType;
+import com.plagiarismchecker.repo.TermStats;
+import com.plagiarismchecker.service.queue.CheckJobQueue;
+import java.util.HashSet;
+import java.util.Set;
+
 import com.plagiarismchecker.domain.Document;
 import com.plagiarismchecker.repo.DocumentRepository;
 import com.plagiarismchecker.repo.FingerprintIndex;
@@ -17,47 +24,62 @@ public class DocumentService {
     private final StorageService storage;
     private final FingerprintIndex index;
     private final CheckJobQueue queue;
+    private final TermStats termStats;
+    private final Tokenizer tokenizer;
 
     public DocumentService(DocumentRepository documents, StorageService storage, FingerprintIndex index,
-                           CheckJobQueue queue) {
+                           CheckJobQueue queue, TermStats termStats, CheckService checkService) {
         this.documents = documents;
         this.storage = storage;
         this.index = index;
         this.queue = queue;
+        this.termStats = termStats;
+        this.tokenizer = checkService.tokenizer();
+    }
+
+    /**
+     * @param check       compare the document against the corpus
+     * @param addToCorpus let later documents be compared against it
+     * @param promptText  assignment prompt or template whose wording can be excluded from the report
+     * @param webSearch   also search the web for sources (needs a provider configured on the server)
+     */
+    public record Options(boolean check, boolean addToCorpus, String promptText, boolean webSearch) {
     }
 
     /** Stores an uploaded file and queues it. */
     public Document createFromFile(String title, String filename, String contentType, byte[] content,
-                                   boolean check, boolean addToCorpus) {
+                                   Options options) {
         Document doc = new Document();
         doc.setTitle(title == null || title.isBlank() ? filename : title.strip());
         doc.setOriginalFilename(filename);
         doc.setContentType(contentType);
         doc.setStoragePath(storage.save(content, filename));
-        doc.setCheckRequested(check);
-        doc.setInCorpus(addToCorpus);
-        return queueNew(doc);
+        return queueNew(doc, options);
     }
 
     /** Stores pasted text and queues it (the teacher's "quick check" without an assignment). */
-    public Document createFromText(String title, String text, boolean check, boolean addToCorpus) {
+    public Document createFromText(String title, String text, Options options) {
         Document doc = new Document();
         doc.setTitle(title == null || title.isBlank() ? "Pasted text" : title.strip());
         doc.setContentType("text/plain");
         doc.setText(text);
-        doc.setCheckRequested(check);
-        doc.setInCorpus(addToCorpus);
-        return queueNew(doc);
+        return queueNew(doc, options);
     }
 
-    private Document queueNew(Document doc) {
+    private Document queueNew(Document doc, Options options) {
+        doc.setCheckRequested(options.check());
+        doc.setInCorpus(options.addToCorpus());
+        doc.setWebSearch(options.webSearch());
+        doc.setPromptText(options.promptText() == null || options.promptText().isBlank() ? null
+                : options.promptText().strip());
         Document saved = documents.save(doc);
         queue.submit(saved.getId());
         return saved;
     }
 
     public List<Document> recent(int limit) {
-        return documents.findAllByOrderByIdDesc(PageRequest.of(0, Math.max(1, Math.min(limit, 200))));
+        return documents.findBySourceTypeOrderByIdDesc(SourceType.SUBMISSION,
+                PageRequest.of(0, Math.max(1, Math.min(limit, 200))));
     }
 
     public Optional<Document> find(long id) {
@@ -71,7 +93,11 @@ public class DocumentService {
         if (doc.isEmpty()) {
             return false;
         }
-        index.remove(id);
+        if (index.remove(id) > 0 && doc.get().getText() != null) {
+            Set<String> terms = new HashSet<>();
+            tokenizer.tokenize(doc.get().getText()).forEach(t -> terms.add(t.term()));
+            termStats.add(terms, -1);
+        }
         documents.delete(doc.get());
         storage.delete(doc.get().getStoragePath());
         return true;

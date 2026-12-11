@@ -50,6 +50,20 @@ public class Document {
 
     private Double similarityPercent;
 
+    /** The assignment prompt or template given to students; its text can be excluded from the report. */
+    @Column(columnDefinition = "text")
+    private String promptText;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private SourceType sourceType = SourceType.SUBMISSION;
+
+    /** Address of a fetched web page or Wikipedia article. */
+    private String url;
+
+    /** Whether to search the web for sources when this document is checked. */
+    private boolean webSearch;
+
     private Instant createdAt = Instant.now();
     private Instant completedAt;
 
@@ -76,6 +90,14 @@ public class Document {
     public void setCheckRequested(boolean checkRequested) { this.checkRequested = checkRequested; }
     public Double getSimilarityPercent() { return similarityPercent; }
     public void setSimilarityPercent(Double similarityPercent) { this.similarityPercent = similarityPercent; }
+    public String getPromptText() { return promptText; }
+    public void setPromptText(String promptText) { this.promptText = promptText; }
+    public SourceType getSourceType() { return sourceType; }
+    public void setSourceType(SourceType sourceType) { this.sourceType = sourceType; }
+    public String getUrl() { return url; }
+    public void setUrl(String url) { this.url = url; }
+    public boolean isWebSearch() { return webSearch; }
+    public void setWebSearch(boolean webSearch) { this.webSearch = webSearch; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getCompletedAt() { return completedAt; }
     public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }

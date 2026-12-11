@@ -14,20 +14,42 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    placeholders:
+      embeddingDim: ${EMBEDDING_DIM:768}   # bge-base-en-v1.5 gives 768-dim vectors
   servlet:
     multipart:
       max-file-size: 20MB
       max-request-size: 25MB
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        default-requeue-rejected: false   # failed jobs go to check.jobs.dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2s
+          multiplier: 2
 
 management:
   endpoints:
     web:
       exposure:
         include: health
+  health:
+    rabbit:
+      enabled: ${MANAGEMENT_HEALTH_RABBIT_ENABLED:false}
 
 app:
   storage-dir: ${APP_STORAGE_DIR:./data/uploads}
   worker-threads: ${APP_WORKER_THREADS:2}
+  # all = API + checks in one process; api = API only (jobs go to RabbitMQ); worker = checks only
+  role: ${APP_ROLE:all}
+  queue:
+    mode: ${APP_QUEUE_MODE:inline}   # inline (thread pool) or rabbit
   # Starting values from the design; tune on PAN and real essays.
   detection:
     shingle-size: 5            # k words per shingle
@@ -44,5 +66,28 @@ app:
   paraphrase:
     enabled: ${APP_PARAPHRASE_ENABLED:false}
     embedding-service-url: ${EMBEDDING_SERVICE_URL:http://localhost:8000}
+    high-threshold: 0.85      # cosine at or above: paraphrase
+    low-threshold: 0.75       # 0.75 to 0.85 only next to a strong match from the same source
+    neighbors: 5
+    min-sentence-words: 5
+    batch-size: 128
+    timeout-seconds: 300
+  minhash:
+    enabled: true             # 128 hashes, 32 bands x 4 rows
+    max-candidates: 20
   web-search:
+    # none, anthropic (Claude web search) or brave. Keys come from the environment only.
     provider: ${APP_WEB_SEARCH_PROVIDER:none}
+    max-pages: ${APP_WEB_SEARCH_MAX_PAGES:10}
+    results-per-query: 3
+    allow-private-addresses: false
+    max-page-bytes: 5000000
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+      model: ${ANTHROPIC_MODEL:claude-opus-5-5}
+    brave:
+      api-key: ${BRAVE_SEARCH_API_KEY:}
+      delay-ms: 1100          # free plan allows about 1 request per second
+  ocr:
+    enabled: ${APP_OCR_ENABLED:true}   # needs tesseract-ocr installed
+    language: ${APP_OCR_LANGUAGE:eng}

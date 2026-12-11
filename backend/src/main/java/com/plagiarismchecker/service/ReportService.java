@@ -1,5 +1,6 @@
 package com.plagiarismchecker.service;
 
+import com.plagiarismchecker.core.match.PromptExclusion;
 import com.plagiarismchecker.core.match.MatchType;
 import com.plagiarismchecker.core.report.SimilarityCalculator;
 import com.plagiarismchecker.core.report.SimilarityCalculator.Coverage;
@@ -45,13 +46,24 @@ public class ReportService {
 
     public Report build(Document doc, ReportFilters filters) {
         if (doc.getStatus() != DocumentStatus.DONE || doc.getText() == null) {
-            return new Report(doc.getId(), doc.getTitle(), doc.getStatus(), filters, 0, 0, 0, 0, 0,
-                    doc.getText(), List.of(), List.of(), List.of());
+            return new Report(doc.getId(), doc.getTitle(), doc.getStatus(), filters, 0, 0, 0, 0, 0, 0, 0,
+                    doc.getPromptText() != null, doc.getErrorMessage(), doc.getText(), List.of(), List.of(), List.of());
         }
         String text = doc.getText();
         List<Token> tokens = checkService.tokenizer().tokenize(text);
         boolean[] excluded = ExclusionZones.excludedTokens(text, tokens, filters.excludeQuotes(),
                 filters.excludeReferences());
+        if (filters.excludePrompt() && doc.getPromptText() != null) {
+            boolean[] prompt = PromptExclusion.tokens(tokens, checkService.winnower().fingerprints(tokens),
+                    doc.getPromptText(), checkService.tokenizer(), checkService.winnower(), checkService.settings());
+            if (excluded == null) {
+                excluded = prompt;
+            } else {
+                for (int i = 0; i < excluded.length; i++) {
+                    excluded[i] |= prompt[i];
+                }
+            }
+        }
         List<MatchPassageEntity> stored = passages.findByDocumentIdOrderByQueryStart(doc.getId());
         List<SourcePassage> sourcePassages = stored.stream().map(p -> new SourcePassage(
                 p.getSourceDocumentId(), p.getQueryStart(), p.getQueryEnd(), p.getMatchType())).toList();
@@ -70,12 +82,14 @@ public class ReportService {
             rankOf.put(e.getKey(), rank);
             Document source = sourceDocs.get(e.getKey());
             String title = source == null ? "Deleted document" : source.getTitle();
-            sources.add(new SourceSummary(rank, e.getKey(), title, coverage.sourcePercent(e.getKey()), e.getValue()));
+            sources.add(new SourceSummary(rank, e.getKey(), title, source == null ? null : source.getSourceType(),
+                    source == null ? null : source.getUrl(), coverage.sourcePercent(e.getKey()), e.getValue()));
         }
 
         return new Report(doc.getId(), doc.getTitle(), doc.getStatus(), filters, tokens.size(),
-                coverage.countedWords(), coverage.similarityPercent(), coverage.copyPercent(),
-                coverage.paraphrasePercent(), text, sources, highlights(tokens, coverage, rankOf),
+                coverage.countedWords(), coverage.similarityPercent(), coverage.verbatimPercent(),
+                coverage.minorEditPercent(), coverage.copyPercent(), coverage.paraphrasePercent(),
+                doc.getPromptText() != null, doc.getErrorMessage(), text, sources, highlights(tokens, coverage, rankOf),
                 passageViews(stored, tokens, filters, rankOf, sourceDocs));
     }
 

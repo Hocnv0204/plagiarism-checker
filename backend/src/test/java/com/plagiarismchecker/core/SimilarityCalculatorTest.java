@@ -82,4 +82,19 @@ class SimilarityCalculatorTest {
         assertThat(quoted).containsExactly("knowledge", "is", "power");
         assertThat(references).startsWith("references", "smith").contains("power");
     }
+
+    @Test
+    void eachWordIsCountedUnderOneLabelAndLabelsSumToTheTotal() {
+        List<SourcePassage> passages = List.of(
+                new SourcePassage(1, 0, 30, MatchType.VERBATIM),
+                new SourcePassage(2, 20, 45, MatchType.MINOR_EDIT),   // 20..30 already verbatim from the longer passage
+                new SourcePassage(3, 60, 80, MatchType.PARAPHRASE));
+        Coverage c = SimilarityCalculator.compute(100, null, passages, 0);
+        assertThat(c.verbatimWords()).isEqualTo(30);
+        assertThat(c.minorEditWords()).isEqualTo(15);
+        assertThat(c.paraphraseWords()).isEqualTo(20);
+        assertThat(c.verbatimPercent() + c.minorEditPercent() + c.paraphrasePercent())
+                .isCloseTo(c.similarityPercent(), within(1e-9));
+        assertThat(c.copyPercent()).isEqualTo(45.0);
+    }
 }

@@ -62,3 +62,15 @@ blockquote em { display: block; font-style: normal; font-size: 11px; color: #6b7
 @media (max-width: 960px) {
   .home, .report-body { grid-template-columns: 1fr; }
 }
+
+.tag { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: #eef1f5; color: #555; font-size: 11px; }
+.source-kind { display: block; color: #777; font-size: 12px; }
+.source-kind a { color: inherit; }
+.note { background: #fff6e0; border-left: 3px solid #e09f3e; padding: 6px 10px; margin: 8px 0; font-size: 14px; }
+a.button { display: inline-block; margin: 8px 0; padding: 6px 12px; border: 1px solid #2e86ab; border-radius: 6px;
+  color: #2e86ab; text-decoration: none; font-size: 14px; }
+a.button:hover { background: #cfe6f1; }
+.key { display: inline-block; width: 18px; height: 10px; margin-right: 4px; vertical-align: middle; }
+.key.verbatim { background: #f8d3d8; border-bottom: 2px solid #d1495b; }
+.key.minor { background: #f8d3d899; border-bottom: 2px dashed #d1495b; }
+.key.paraphrase { border-bottom: 2px dotted #d1495b; }

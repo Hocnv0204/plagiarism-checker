@@ -1,7 +1,28 @@
-# Phase 1: PostgreSQL (with pgvector) + Spring Boot backend + React frontend. No GPU, no cloud.
+# PostgreSQL (pgvector) + RabbitMQ + Spring Boot API + a separate check worker + embedding service
+# + React frontend. Everything runs on CPU, no GPU and no cloud service is needed.
+#   cp .env.example .env
 #   docker compose up --build        -> http://localhost:3000
-# Phase 2 preview: also start the embedding service (downloads ~0.5 GB model on first use)
-#   docker compose --profile paraphrase up --build
+# The embedding service downloads the model (~0.5 GB for bge-base) on its first request.
+# Web search is off until you set APP_WEB_SEARCH_PROVIDER and a key in .env.
+x-backend-env: &backend-env
+  DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-plagiarism}
+  DB_USERNAME: ${POSTGRES_USER:-plagiarism}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-plagiarism}
+  APP_QUEUE_MODE: rabbit
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-plagiarism}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-plagiarism}
+  MANAGEMENT_HEALTH_RABBIT_ENABLED: "true"
+  APP_WORKER_THREADS: ${APP_WORKER_THREADS:-2}
+  APP_PARAPHRASE_ENABLED: ${APP_PARAPHRASE_ENABLED:-true}
+  EMBEDDING_SERVICE_URL: http://embedding-service:8000
+  EMBEDDING_DIM: ${EMBEDDING_DIM:-768}
+  APP_WEB_SEARCH_PROVIDER: ${APP_WEB_SEARCH_PROVIDER:-none}
+  APP_WEB_SEARCH_MAX_PAGES: ${APP_WEB_SEARCH_MAX_PAGES:-10}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+  APP_OCR_ENABLED: ${APP_OCR_ENABLED:-true}
+
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -19,16 +40,25 @@ services:
       timeout: 3s
       retries: 20
 
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-plagiarism}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-plagiarism}
+    ports:
+      - "${RABBITMQ_UI_PORT:-15672}:15672"   # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # REST API: stores uploads and queues check jobs.
   backend:
     build: ./backend
     environment:
-      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-plagiarism}
-      DB_USERNAME: ${POSTGRES_USER:-plagiarism}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-plagiarism}
-      APP_WORKER_THREADS: ${APP_WORKER_THREADS:-2}
-      APP_PARAPHRASE_ENABLED: ${APP_PARAPHRASE_ENABLED:-false}
-      EMBEDDING_SERVICE_URL: http://embedding-service:8000
-      APP_WEB_SEARCH_PROVIDER: ${APP_WEB_SEARCH_PROVIDER:-none}
+      <<: *backend-env
+      APP_ROLE: api
     volumes:
       - uploads:/data/uploads
     ports:
@@ -36,6 +66,35 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Runs the checks (extract, fingerprint, match, paraphrase, web search). Scale with
+  #   docker compose up --scale worker=2
+  worker:
+    build: ./backend
+    environment:
+      <<: *backend-env
+      APP_ROLE: worker
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  embedding-service:
+    build: ./embedding-service
+    environment:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-base-en-v1.5}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-sentence-transformers}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-768}
+    volumes:
+      - models:/models
+    ports:
+      - "${EMBEDDING_PORT:-8000}:8000"
 
   frontend:
     build: ./frontend
@@ -43,16 +102,6 @@ services:
       - "${FRONTEND_PORT:-3000}:80"
     depends_on:
       - backend
-
-  embedding-service:
-    profiles: ["paraphrase"]
-    build: ./embedding-service
-    environment:
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-base-en-v1.5}
-    volumes:
-      - models:/models
-    ports:
-      - "${EMBEDDING_PORT:-8000}:8000"
 
 volumes:
   pgdata:

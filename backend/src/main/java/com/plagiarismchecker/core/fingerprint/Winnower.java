@@ -99,7 +99,7 @@ public final class Winnower {
     }
 
     /** MurmurHash3 finaliser: spreads the bits so the minimum is not biased. */
-    static long fmix64(long h) {
+    public static long fmix64(long h) {
         h ^= h >>> 33;
         h *= 0xff51afd7ed558ccdL;
         h ^= h >>> 33;

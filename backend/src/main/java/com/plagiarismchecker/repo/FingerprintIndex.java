@@ -36,8 +36,9 @@ public class FingerprintIndex {
                 });
     }
 
-    public void remove(long documentId) {
-        jdbc.update("DELETE FROM fingerprint WHERE document_id = ?", documentId);
+    /** @return number of postings removed (0 if the document was not indexed) */
+    public int remove(long documentId) {
+        return jdbc.update("DELETE FROM fingerprint WHERE document_id = ?", documentId);
     }
 
     /** All postings of the given hashes, except those of {@code excludeDocumentId}. */

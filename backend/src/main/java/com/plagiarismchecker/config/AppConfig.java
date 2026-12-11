@@ -9,9 +9,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.util.concurrent.Executor;
 
 /**
- * Phase 1 runs checks on an in-process thread pool instead of RabbitMQ (see the design's
- * "Chạy trên máy local" section). Swap {@link com.plagiarismchecker.service.CheckJobQueue} for a
- * RabbitMQ-backed implementation in phase 2.
+ * Shared beans. The thread pool is used by the inline job queue ({@code app.queue.mode=inline});
+ * with {@code app.queue.mode=rabbit} jobs go through RabbitMQ instead.
  */
 @Configuration
 @EnableAsync
